@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { apiFail, apiOk } from "@/lib/api-response";
+import { requireAuthUser } from "@/lib/auth";
 
 function encodeSshString(input: Buffer | string) {
   const buffer = Buffer.isBuffer(input) ? input : Buffer.from(input, "utf8");
@@ -18,6 +19,11 @@ function toOpenSshEd25519PublicKey(rawPublicKey: Buffer) {
 }
 
 export async function POST() {
+  const auth = await requireAuthUser();
+  if (!auth) {
+    return apiFail("未登录", 401);
+  }
+
   try {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 
