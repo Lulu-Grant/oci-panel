@@ -39,8 +39,16 @@ function isStrongEnoughPassword(value?: string) {
   return value.length >= 8;
 }
 
-function buildCloudInit(params: { username: string; password: string; allowRootLogin?: boolean; enablePasswordAuth?: boolean }) {
-  const escapedPassword = params.password.replace(/"/g, '\\"');
+export function buildCloudInit(params: { username: string; password: string; allowRootLogin?: boolean; enablePasswordAuth?: boolean }) {
+  // cloud-init `passwd:` expects a password *hash*, not the password itself
+  // (docs.cloud-init.io: "passwd: The hash -- not the password itself").
+  // The plaintext password belongs in `plain_text_passwd:`. The previous code
+  // wrote the plaintext into `passwd:`, so cloud-init stored it verbatim as
+  // the password hash and login with the chosen password never worked.
+  // JSON.stringify emits a double-quoted scalar that is also valid YAML, so
+  // passwords containing quotes, backslashes, `#`, `:` or newlines can no
+  // longer break out of the YAML structure.
+  const encodedPassword = JSON.stringify(params.password);
   const username = params.username;
   const passwordAuth = params.enablePasswordAuth !== false;
   const allowRoot = Boolean(params.allowRootLogin);
@@ -56,7 +64,7 @@ function buildCloudInit(params: { username: string; password: string; allowRootL
     "    sudo: ALL=(ALL) NOPASSWD:ALL",
     "    shell: /bin/bash",
     `    lock_passwd: false`,
-    `    passwd: ${escapedPassword}`,
+    `    plain_text_passwd: ${encodedPassword}`,
     "runcmd:",
     `  - sed -i 's/^#\\?PasswordAuthentication.*/PasswordAuthentication ${passwordAuth ? "yes" : "no"}/' /etc/ssh/sshd_config || true`,
     `  - sed -i 's/^#\\?PermitRootLogin.*/PermitRootLogin ${allowRoot ? "yes" : "no"}/' /etc/ssh/sshd_config || true`,
@@ -64,7 +72,7 @@ function buildCloudInit(params: { username: string; password: string; allowRootL
   ];
 
   if (allowRoot) {
-    lines.splice(6, 0, `  - name: root`, `    lock_passwd: false`, `    passwd: ${escapedPassword}`);
+    lines.splice(6, 0, `  - name: root`, `    lock_passwd: false`, `    plain_text_passwd: ${encodedPassword}`);
   }
 
   return Buffer.from(lines.join("\n"), "utf8").toString("base64");
